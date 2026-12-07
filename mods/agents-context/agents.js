@@ -1,3 +1,5 @@
+// Changed from the sheet-side mod that ships with the Herdr app (version 0.1.20), under the
+// Apache License 2.0 (see LICENSE). The changes are marked CONTEXT.
 import { div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, hc, run, shared, setAgentOrder, window, layoutOptions } from "herdr";
@@ -5,6 +7,22 @@ import { agents, terminals, panes, focused, spaces, hc, run, shared, setAgentOrd
 const rank = { blocked: 4, done: 3, working: 2, idle: 1 };
 const urgency = status => rank[status] ?? 0;
 const sections = { blocked: "Needs you", done: "Done", working: "Working", idle: "Idle" };
+
+// CONTEXT (agents-context): each row shows its terminal's context size.
+// Data: terminal label usage.ctx = "<used>/<size>", written by the Claude Code status line.
+// Dim tokens normally; a red-tinted badge from WINDOW_MARGIN of the window, before compaction.
+// The margin is a choice, not a fact. Claude Code compacts at the window's limit by default
+// (about 967K on 1M models; docs, model-config).
+const WINDOW_MARGIN = 0.8;
+const ctxOf = k => {
+  const m = /^(\d+)\/(\d+)$/.exec(k?.labels?.["usage.ctx"] ?? "");
+  return m && +m[2] > 0 ? { used: +m[1], size: +m[2], pct: +m[1] / +m[2] } : null;
+};
+const hot = c => c.used >= WINDOW_MARGIN * c.size;
+const short = n => (n >= 999500 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}K` : String(n));
+const tip = c => `Context ${short(c.used)} / ${short(c.size)} (${Math.round(c.pct * 100)}%)`
+  + (hot(c) ? ` \u00b7 near compaction (from ${short(WINDOW_MARGIN * c.size)})` : "");
+// END CONTEXT
 export const groupedBySpace = () => shared("agents.sort") === "grouped";
 
 // Keep the same title rules as the shipped Agents list.
@@ -90,6 +108,26 @@ export class AgentList {
     if (!this.changed || typeof this.changed !== "object" || Array.isArray(this.changed)) this.changed = {};
 
     if (persist) cx.timer.every(30000, cx => { if (window()?.visible && agents().length) cx.notify(); });
+  }
+
+  // CONTEXT (agents-context): the context value for one row, or null. Never adds height.
+  // kind ("ag" or "sub") keeps the id unique: a helper with a pane has both rows.
+  usage(t, k, kind) {
+    const c = ctxOf(k);
+    if (!c) return null;
+    const el = div().id(`ctx-${kind}-${k.address}`).flex_none().tooltip(tip(c)).child(short(c.used));
+    if (hot(c)) return el.px(4).h(15).rounded(4).bg(t.blocked + "26").text_size(10).font_semibold()
+      .text_color(t.blocked).flex().items_center();
+    return el.text_size(10.5).text_color(t.dim);
+  }
+
+  // CONTEXT (agents-context): the rail cell's tokens, in place of the app icon, as plain text
+  // (no badge: the rail stays quiet). Red from WINDOW_MARGIN. Null without data.
+  railUsage(t, a) {
+    const c = ctxOf(this.termOf.get(a.address));
+    if (!c) return null;
+    return div().id(`ctx-rail-${a.address}`).flex_none().whitespace_nowrap().text_size(9.5)
+      .text_color(hot(c) ? t.blocked : t.dim).tooltip(tip(c)).child(short(c.used));
   }
 
   restorePins(all) {
@@ -229,6 +267,7 @@ export class AgentList {
           })
           .child(svg(`mods/workspace-chrome/${a.pinned ? "pin-off" : "pin"}.svg`).size(13))))
       .when(this.hovered !== a.address, el => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(duration)))
+      .children([this.usage(t, this.termOf.get(a.address), "ag")].filter(Boolean)) // CONTEXT
       .child(mark(t, a.status, byPriority && !a.pinned));
   }
 
@@ -242,11 +281,14 @@ export class AgentList {
         .when(line === "└" || line === "├", el => el.border_b(1.5).rounded_bl(6))))
       .when(Boolean(pic), el => el.child(div().mr(8).child(pic)))
       .child(div().flex_1().min_w(0).truncate().text_color(k.address === shown ? t.foreground : t.muted).child(k.name || k.template || k.program?.name || k.address))
+      .children([this.usage(t, k, "sub")].filter(Boolean).map(u => div().mr(6).child(u))) // CONTEXT
       .child(mark(t, status, byPriority));
   }
 
   rows(t, rail) {
     const all = terminals();
+    // CONTEXT (agents-context): agents() has no labels, so rows look up their terminal record.
+    this.termOf = new Map(all.map(k => [k.address, k]));
     if (this.persist) this.restorePins(all);
     const list = agents().map(agent => {
       const request = this.pendingPins.get(agent.address);
@@ -289,10 +331,10 @@ export class AgentList {
     const ordered = [...pinned, ...rest];
     setAgentOrder(ordered.map(({ agent }) => agent.address));
     // A fixed cell centered in the rail: the rail is wider where window buttons sit above it.
-    if (rail) return ordered.map(({ agent: a }, i) => h_flex().flex_none().justify_center().child(h_flex().id(`agent-${a.address}`).w(36).h(26).px(1).gap(3)
+    if (rail) return ordered.map(({ agent: a }, i) => h_flex().flex_none().justify_center().child(h_flex().id(`agent-${a.address}`).w(42).h(26).px(1).gap(1) // CONTEXT: w was 36, gap 3, so 950K fits
       .rounded(6).flex_none().items_center().when(a.focused, el => el.bg(t.selected)).hover(s => s.bg(t.hover))
       .tooltip(`${a.space_name} · ${a.tab_name}`).on_click(() => run("pane.focus", { pane: a.pane }))
-      .child(h_flex().flex_1().min_w(0).justify_end().child(appIcon(a.program, 15, t) ?? div().text_color(a.focused ? t.foreground : t.muted).child(String(i + 1))))
+      .child(h_flex().flex_1().min_w(0).justify_end().child(this.railUsage(t, a) ?? appIcon(a.program, 15, t) ?? div().text_color(a.focused ? t.foreground : t.muted).child(String(i + 1)))) // CONTEXT: railUsage first
       .child(mark(t, a.status, true))));
 
     const titles = labelsFor(ordered.map(({ agent }) => agent));
