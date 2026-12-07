@@ -1,3 +1,5 @@
 # Herdr writes these into every mod folder.
 mods/*/gpui-kit.d.ts
 mods/*/jsconfig.json
+upstream/*/gpui-kit.d.ts
+upstream/*/jsconfig.json
