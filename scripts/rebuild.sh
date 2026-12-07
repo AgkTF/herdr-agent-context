@@ -16,8 +16,9 @@ base=$root/upstream/sheet-side
 layouts=${AGENTS_CONTEXT_LAYOUTS:-$HOME/.config/herdr-app/layouts}
 temp_name=agents-context-next
 clone=$HOME/.config/herdr-app/mods/$temp_name
-# Herdr writes these into a mod folder when it loads or checks it. They are not the mod's code.
-generated='^(gpui-kit\.d\.ts|jsconfig\.json)$'
+# Herdr writes these into a mod folder when it loads or checks it. They are not the mod's code,
+# and the script never merges, copies or deletes them.
+generated=(gpui-kit.d.ts jsconfig.json)
 
 die() { printf 'rebuild: %s\n' "$*" >&2; exit 1; }
 
@@ -27,7 +28,8 @@ done
 [ -f "$layouts/main.json" ] || die "no shipped layout at $layouts/main.json"
 
 # Uncommitted changes would make a failed rebuild hard to undo.
-dirty=$(git -C "$root" status --porcelain -- mods/agents-context upstream/sheet-side)
+dirty=$(git -C "$root" status --porcelain -- mods/agents-context upstream/sheet-side) \
+  || die "git status failed in $root"
 [ -z "$dirty" ] || die "uncommitted changes in mods/agents-context or upstream/sheet-side:
 $dirty"
 
@@ -42,14 +44,28 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Lists a folder's files, relative, without the Herdr-written ones.
-files() { (cd "$1" && find . -type f | sed 's|^\./||' | grep -Ev "$generated" | sort); }
+# Lists a folder's files, relative and sorted, without the Herdr-written ones. Cannot fail on
+# an empty list.
+files() {
+  local f
+  (cd "$1" && find . -type f) | sed 's|^\./||' | sort | while IFS= read -r f; do
+    if ! is_generated "$f"; then printf '%s\n' "$f"; fi
+  done
+}
+is_generated() {
+  local g
+  for g in "${generated[@]}"; do
+    if [ "${1##*/}" = "$g" ]; then return 0; fi
+  done
+  return 1
+}
 
 cloned=1
 out=$(herdr-app do mod.clone "{\"name\":\"sheet-side\",\"as\":\"$temp_name\"}" 2>&1) \
   || die "mod.clone failed (is the Herdr app running?): $out"
 [ -f "$clone/mod.json" ] || die "mod.clone made no $clone: $out"
-version=$(jq -r '.cloned_from.version // empty' "$clone/mod.json")
+version=$(jq -r '.cloned_from.version // empty' "$clone/mod.json") \
+  || die "cannot read $clone/mod.json"
 [ -n "$version" ] || die "$clone/mod.json has no cloned_from.version"
 
 # The new upstream: the clone with its self-name changed from the temporary one.
@@ -60,7 +76,10 @@ while IFS= read -r f; do
 done < <(files "$clone")
 
 changed=0
-diff -rq -x gpui-kit.d.ts -x jsconfig.json "$base" "$new" >/dev/null || changed=1
+[ "$(files "$base")" = "$(files "$new")" ] || changed=1
+if [ "$changed" = 0 ]; then
+  while IFS= read -r f; do cmp -s "$base/$f" "$new/$f" || { changed=1; break; }; done < <(files "$new")
+fi
 
 merged=$work/agents-context
 if [ "$changed" = 1 ]; then
@@ -103,7 +122,8 @@ if [ "$changed" = 1 ]; then
 
   # Keep the Apache 2.0 notice's version current.
   if [ -f "$merged/agents.js" ]; then
-    sed -i "1s/(version [0-9][0-9.]*)/(version $version)/" "$merged/agents.js"
+    sed "1s/(version [0-9][0-9.]*)/(version $version)/" "$merged/agents.js" > "$work/agents.js" \
+      && mv "$work/agents.js" "$merged/agents.js" || die "cannot update the notice version"
   fi
 
   check=$(herdr-app check "$merged" 2>&1) || die "herdr-app check failed, nothing changed:
@@ -112,21 +132,33 @@ fi
 
 # The layout: the shipped main, with the agents block drawn by this mod.
 layout=$work/main-context.json
-agents_blocks=$(jq '[.. | objects | select(.id == "agents" and .content.props.part == "agents")] | length' "$layouts/main.json")
+agents_blocks=$(jq '[.. | objects | select(.id == "agents" and .content.props.part == "agents")] | length' "$layouts/main.json") \
+  || die "cannot read $layouts/main.json"
 [ "$agents_blocks" = 1 ] || die "the shipped main layout has $agents_blocks agents blocks with part \"agents\", expected 1; nothing changed"
 jq --arg v "$version" '
   . as $l
   | {id: $l.id, cloned_from: {name: "main", version: $v}} + ($l | del(.id, .cloned_from))
   | (.. | objects | select(.id == "agents" and .content.props.part == "agents") | .content.mod) = "agents-context"
-' "$layouts/main.json" > "$layout"
+' "$layouts/main.json" > "$layout" || die "cannot build the main-context layout"
 
-# Everything passed: write the repo, then the layout.
+# Everything passed: write the repo, then the layout. The file lists come first; after them
+# only rm, mkdir and cp run. Herdr-written files stay as they are.
+# replace <from> <to> <files of from> <files of to>: makes <to> hold exactly the files of <from>.
+replace() {
+  local f
+  while IFS= read -r f; do
+    if [ -n "$f" ]; then rm -f "$2/$f"; fi
+  done <<< "$4"
+  while IFS= read -r f; do
+    if [ -n "$f" ]; then mkdir -p "$2/$(dirname "$f")"; cp "$1/$f" "$2/$f"; fi
+  done <<< "$3"
+}
 if [ "$changed" = 1 ]; then
-  while IFS= read -r f; do rm -f "$base/$f"; done < <(files "$base")
-  cp -R "$new/." "$base/"
-  while IFS= read -r f; do rm -f "$mod/$f"; done < <(files "$mod")
-  find "$merged" -type f | grep -E "/(gpui-kit\.d\.ts|jsconfig\.json)$" | xargs -r rm -f
-  cp -R "$merged/." "$mod/"
+  new_files=$(files "$new") && base_files=$(files "$base") \
+    && merged_files=$(files "$merged") && mod_files=$(files "$mod") \
+    || die "cannot list the files to write; nothing changed"
+  replace "$new" "$base" "$new_files" "$base_files"
+  replace "$merged" "$mod" "$merged_files" "$mod_files"
   find "$base" "$mod" -mindepth 1 -type d -empty -delete
 fi
 
