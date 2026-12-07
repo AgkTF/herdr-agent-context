@@ -13,8 +13,7 @@ description, and [preview.png](preview.png).
    cd ~/projects/herdr-agent-context
    ```
 
-   Run `herdr-app --version`. These files come from Herdr 0.1.13. If your version is not 0.1.13,
-   build the mod from [RECIPE.md](RECIPE.md) instead of linking it in step 2.
+   These files come from Herdr 0.1.20 (`herdr-app --version`). Step 3 merges a newer version.
 
 2. Link the mod into Herdr:
 
@@ -26,15 +25,16 @@ description, and [preview.png](preview.png).
    Herdr loads a symlinked mod folder. Herdr writes `gpui-kit.d.ts` and `jsconfig.json` into
    the folder. Git ignores them.
 
-3. Make a layout that uses the mod:
+3. With the Herdr app running, build the mod for your Herdr version and write the layout:
 
    ```sh
-   herdr-app do layout.clone '{"name":"main","as":"main-context"}'
+   scripts/rebuild.sh
+   herdr-app do layout.switch '{"name":"main-context"}'
    ```
 
-   In `~/.config/herdr-app/layouts/main-context.json`, change the `agents` block to
-   `"content": { "mod": "agents-context" }`. Then run
-   `herdr-app do layout.switch '{"name":"main-context"}'`.
+   The script needs `git` and `jq`. It writes `~/.config/herdr-app/layouts/main-context.json`:
+   the shipped `main` layout, with its `agents` block drawn by `agents-context`. If it prints
+   `updated to <version>`, it changed files under `mods/` and `upstream/`: commit them.
 
 4. Paste `statusline/context-label.sh` into your Claude Code status-line script, after
    `input=$(cat)`. It needs `jq` and `hc`. If you have no status-line script, make one that
@@ -46,8 +46,16 @@ description, and [preview.png](preview.png).
 
 ## After a Herdr update
 
-Clones never update. When Herdr ships a new `agents` mod, clone it again and apply the
-`CONTEXT` changes from [RECIPE.md](RECIPE.md).
+Clones never update. Run `scripts/rebuild.sh` (Herdr running, no uncommitted changes in
+`mods/agents-context` or `upstream/sheet-side`). It clones the shipped `sheet-side` mod, merges
+its changes into `mods/agents-context` (`upstream/sheet-side` is the merge base), runs
+`herdr-app check`, and regenerates the `main-context` layout. The old layout stays next to it as
+`main-context.json.bak-<time>`; manual edits to the layout live only there.
+
+- `updated to <version>` or `up to date`: done. Commit the changed files.
+- Exit 1: the script names each conflicting file, or prints the failed check, and changes
+  nothing. Apply the `CONTEXT` changes by hand as [RECIPE.md](RECIPE.md) describes, then run
+  the script again.
 
 ## Remove
 
@@ -56,5 +64,6 @@ block. Live terminals keep their last label. To remove it: `hc label <terminal> 
 
 ## License
 
-Apache License 2.0, see [LICENSE](LICENSE). `mods/agents-context/main.js` is changed from the
-`agents` mod that ships with the Herdr app (version 0.1.13). The changes are marked `CONTEXT`.
+Apache License 2.0, see [LICENSE](LICENSE). `mods/agents-context/agents.js` is changed from the
+`sheet-side` mod that ships with the Herdr app (version 0.1.20). The changes are marked `CONTEXT`.
+`upstream/sheet-side/` is that mod as `mod.clone` copies it, unchanged otherwise.
