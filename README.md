@@ -13,7 +13,9 @@ description, and [preview.png](preview.png).
    cd ~/projects/herdr-agent-context
    ```
 
-   These files come from Herdr 0.1.20 (`herdr-app --version`). Step 3 merges a newer version.
+   The mod is built for the Herdr version in `mods/agents-context/mod.json` (`cloned_from`).
+   If `herdr-app --version` is newer, step 3 merges that version's `sheet-side` changes into
+   the mod.
 
 2. Link the mod into Herdr:
 
@@ -65,5 +67,6 @@ block. Live terminals keep their last label. To remove it: `hc label <terminal> 
 ## License
 
 Apache License 2.0, see [LICENSE](LICENSE). `mods/agents-context/agents.js` is changed from the
-`sheet-side` mod that ships with the Herdr app (version 0.1.20). The changes are marked `CONTEXT`.
+`sheet-side` mod that ships with the Herdr app (the version in `mods/agents-context/mod.json`,
+`cloned_from`). The changes are marked `CONTEXT`.
 `upstream/sheet-side/` is that mod as `mod.clone` copies it, unchanged otherwise.

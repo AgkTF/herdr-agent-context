@@ -45,8 +45,9 @@ icon). To fit wide values such as `950K`, the cell is 42px wide (was 36px) with 
 
 ## Built from
 
-- **Mod:** a `mod.clone` of the shipped `sheet-side` mod, named `agents-context`. This build is
-  from `cloned_from: {name: "sheet-side", version: "0.1.20"}`. The shipped `main` layout draws
+- **Mod:** a `mod.clone` of the shipped `sheet-side` mod, named `agents-context`. The Herdr
+  version it is built from is `cloned_from.version` in `mods/agents-context/mod.json`; the clone
+  writes it, and `scripts/rebuild.sh` keeps it current. The shipped `main` layout draws
   its whole sidebar with `sheet-side` (parts `top`, `spaces`, `agents`, `foot`); this mod draws
   only the `agents` part. `upstream/sheet-side/` holds the same clone without changes: the merge
   base for `scripts/rebuild.sh`. `diff -r upstream/sheet-side mods/agents-context` shows all
@@ -58,18 +59,18 @@ icon). To fit wide values such as `950K`, the cell is 42px wide (was 36px) with 
     `<used>/<size>` from a `terminals()` record; null when absent, malformed, or size 0),
     `hot(c)` (from `WINDOW_MARGIN`), `short(n)`, `tip(c)` (adds the near-compaction part when
     `hot`);
-  - `AgentList.usage(t, k, kind)`: returns the badge, the dim text, or null. `kind` is `"ag"` or
-    `"sub"` and goes into the element id `ctx-<kind>-<address>`;
-  - `AgentList.railUsage(t, a)`: the rail text (id `ctx-rail-<address>`), or null without data;
+  - `AgentList.usage(t, k, kind)`: takes a `terminals()` record and returns the badge, the dim
+    text, the rail text, or null. `kind` is `"ag"`, `"sub"` or `"rail"` and goes into the element
+    id `ctx-<kind>-<address>`;
   - `rows`: `this.termOf`, a map from address to `terminals()` record, built from `all`. Agent
-    rows come from `agents()`, which has no labels, so `row` and `railUsage` look up
+    rows come from `agents()`, which has no labels, so the agent row and the rail cell look up
     `this.termOf.get(a.address)`;
   - `row`: adds `.children([this.usage(t, this.termOf.get(a.address), "ag")].filter(Boolean))`
     before `mark(...)`;
   - `subRow`: adds `.children([this.usage(t, k, "sub")].filter(Boolean).map(u => div().mr(6).child(u)))`
     before `mark(...)`;
   - `rows`, rail branch: the cell is `w(42)` (was 36) and `gap(1)` (was 3), and its lead is
-    `this.railUsage(t, a) ?? appIcon(...) ?? <number>`.
+    `this.usage(t, this.termOf.get(a.address), "rail") ?? appIcon(...) ?? <number>`.
 - **Layout:** `main-context`, written by `scripts/rebuild.sh`: the shipped `main.json` with
   `cloned_from: {name: "main", version: <Herdr version>}`, and its `agents` block's
   `content.mod` set to `agents-context`. The block keeps `props: {part: "agents"}`.
@@ -105,16 +106,20 @@ icon). To fit wide values such as `950K`, the cell is 42px wide (was 36px) with 
   `hc label <terminal> usage.ctx=` removes the label.
 - `.child()` does not accept `null`, so add the optional value with `.children([...].filter(Boolean))`
   (or `.when`). The value needs `.id()`, because the tooltip needs an id.
-- A crewmate that has its own pane shows as a top row and as a nested row. The `kind` part of
-  the id keeps the two ids apart.
+- A pinned crewmate that has its own pane shows as a top row and as a nested row. (An unpinned
+  one shows only nested; the rail shows top rows only.) The `kind` part of the id keeps the two
+  ids apart.
 - A label change shows on the next render. A `herdr-app shot` directly after `hc label` can show
   the old value. A mod save reloads the mod and resets its in-memory state.
 - Clones never update. After a Herdr update, run `scripts/rebuild.sh`. When it reports a
-  conflict, rebuild by hand: `herdr-app do mod.clone '{"name":"sheet-side","as":"agents-context-next"}'`,
-  copy its files (not `gpui-kit.d.ts`, `jsconfig.json`) into `upstream/sheet-side/` and
-  `mods/agents-context/`, change `agents-context-next` to `agents-context` in both, delete the
-  clone, apply the `CONTEXT` changes above, commit, and run the script again for the layout.
-  Then update the version here.
+  conflict, rebuild by hand:
+  1. `herdr-app do mod.clone '{"name":"sheet-side","as":"agents-context-next"}'`.
+  2. Copy its files, except `gpui-kit.d.ts` and `jsconfig.json`, into `upstream/sheet-side/` and
+     `mods/agents-context/`. In both, change `agents-context-next` to `agents-context`.
+  3. Delete `~/.config/herdr-app/mods/agents-context-next`.
+  4. Apply the `CONTEXT` changes above, and set the version in the notice on line 1 of
+     `agents.js`. Commit.
+  5. Run the script again. It prints `up to date` and writes the layout.
 - The script regenerates `main-context.json` from the shipped `main.json`. Manual edits to it
   survive only in the `main-context.json.bak-<time>` backup.
 - Remote machines (`vps/t7` addresses) are not tested.
