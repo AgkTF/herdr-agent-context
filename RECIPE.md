@@ -141,4 +141,5 @@ icon). To fit wide values such as `950K`, the cell is 42px wide (was 36px) with 
   of its app icon, not clipped (`950K` fits). The fake `850000/1000000` label shows `850K` in
   red text, with no badge. A cell without the label shows its app icon.
 - `scripts/rebuild.sh` on the Herdr version in `cloned_from` prints `up to date` and leaves
-  `git status` clean.
+  `git status` clean. `scripts/test-rebuild.sh` (Herdr running) prints `all passed`: it runs the
+  up-to-date, conflict and update paths on throwaway clones.
