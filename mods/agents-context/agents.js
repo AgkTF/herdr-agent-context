@@ -110,24 +110,18 @@ export class AgentList {
     if (persist) cx.timer.every(30000, cx => { if (window()?.visible && agents().length) cx.notify(); });
   }
 
-  // CONTEXT (agents-context): the context value for one row, or null. Never adds height.
-  // kind ("ag" or "sub") keeps the id unique: a helper with a pane has both rows.
+  // CONTEXT (agents-context): the context value for one terminal record, or null. Never adds
+  // height. kind is "ag" (agent row), "sub" (helper row) or "rail" (rail cell, plain text: the
+  // rail stays quiet). It keeps the id unique: a pinned helper with a pane shows as an agent row
+  // and as a helper row.
   usage(t, k, kind) {
     const c = ctxOf(k);
     if (!c) return null;
     const el = div().id(`ctx-${kind}-${k.address}`).flex_none().tooltip(tip(c)).child(short(c.used));
+    if (kind === "rail") return el.whitespace_nowrap().text_size(9.5).text_color(hot(c) ? t.blocked : t.dim);
     if (hot(c)) return el.px(4).h(15).rounded(4).bg(t.blocked + "26").text_size(10).font_semibold()
       .text_color(t.blocked).flex().items_center();
     return el.text_size(10.5).text_color(t.dim);
-  }
-
-  // CONTEXT (agents-context): the rail cell's tokens, in place of the app icon, as plain text
-  // (no badge: the rail stays quiet). Red from WINDOW_MARGIN. Null without data.
-  railUsage(t, a) {
-    const c = ctxOf(this.termOf.get(a.address));
-    if (!c) return null;
-    return div().id(`ctx-rail-${a.address}`).flex_none().whitespace_nowrap().text_size(9.5)
-      .text_color(hot(c) ? t.blocked : t.dim).tooltip(tip(c)).child(short(c.used));
   }
 
   restorePins(all) {
@@ -334,7 +328,7 @@ export class AgentList {
     if (rail) return ordered.map(({ agent: a }, i) => h_flex().flex_none().justify_center().child(h_flex().id(`agent-${a.address}`).w(42).h(26).px(1).gap(1) // CONTEXT: w was 36, gap 3, so 950K fits
       .rounded(6).flex_none().items_center().when(a.focused, el => el.bg(t.selected)).hover(s => s.bg(t.hover))
       .tooltip(`${a.space_name} · ${a.tab_name}`).on_click(() => run("pane.focus", { pane: a.pane }))
-      .child(h_flex().flex_1().min_w(0).justify_end().child(this.railUsage(t, a) ?? appIcon(a.program, 15, t) ?? div().text_color(a.focused ? t.foreground : t.muted).child(String(i + 1)))) // CONTEXT: railUsage first
+      .child(h_flex().flex_1().min_w(0).justify_end().child(this.usage(t, this.termOf.get(a.address), "rail") ?? appIcon(a.program, 15, t) ?? div().text_color(a.focused ? t.foreground : t.muted).child(String(i + 1)))) // CONTEXT: tokens first
       .child(mark(t, a.status, true))));
 
     const titles = labelsFor(ordered.map(({ agent }) => agent));
