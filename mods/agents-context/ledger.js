@@ -18,12 +18,14 @@ const str = v => (typeof v === "string" ? v : v == null ? "" : String(v));
 const modelText = r => `${str(r.model).trim().split(/\s+/)[0]} · ${r.thinking}`;
 const tipOf = r => `${r.id} · ${r.status}\n${r.model} · ${r.thinking}: ${r.reason}`;
 
-// A parsed ledger file as { captain, rows }. Undefined when the JSON has no rows array: a
-// failed parse, so the last good rows stay. Another version: no captain and no rows, so the
-// file shows nothing. Rows without an address cannot match and are dropped.
+// A parsed ledger file as { captain, rows }. A JSON object whose version is not 1 (also {} or
+// one without rows): no captain and no rows, so the file shows nothing. Undefined when the JSON
+// is not an object, or is version 1 without a rows array: a failed parse, so the last good rows
+// stay. Rows without an address cannot match and are dropped.
 function parse(data) {
-  if (!data || typeof data !== "object" || !Array.isArray(data.rows)) return undefined;
+  if (!data || typeof data !== "object") return undefined;
   if (data.version !== 1) return { captain: null, rows: [] };
+  if (!Array.isArray(data.rows)) return undefined;
   const rows = data.rows.filter(r => r && typeof r === "object" && typeof r.address === "string" && r.address)
     .map(r => ({
       id: str(r.id), name: str(r.name), address: r.address, status: str(r.status),
@@ -98,8 +100,8 @@ export class Ledger {
     });
   }
 
-  // A failed read or parse keeps the last good rows. An absent file shows none: work-item
-  // cleanup deletes it, and the label can stay.
+  // A failed read or parse keeps the last good rows. An absent file shows none: the work-item
+  // cleanup deletes it once the merge is proven, and the label can stay.
   async load(file, cx) {
     let text;
     try { text = await readTextFile(file.path); } catch { return; }
