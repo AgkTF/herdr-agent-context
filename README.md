@@ -1,8 +1,10 @@
 # herdr-agent-context
 
 A Herdr app mod. Each row in the agents list shows the context size of that agent's
-Claude Code session, also for nested `hc` crewmates. See [RECIPE.md](RECIPE.md) for the full
-description, and [preview.png](preview.png).
+Claude Code session, also for nested `hc` crewmates. Under a captain that labels its terminal
+`crew.ledger=<file>`, each crewmate row also shows its model and thinking level, and closed
+crewmates stay as muted rows. See [RECIPE.md](RECIPE.md) for the full description, and
+[preview.png](preview.png).
 
 ## Install
 
