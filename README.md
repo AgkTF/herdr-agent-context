@@ -1,8 +1,10 @@
 # herdr-agent-context
 
 A Herdr app mod. Each row in the agents list shows the context size of that agent's
-Claude Code session, also for nested `hc` crewmates. See [RECIPE.md](RECIPE.md) for the full
-description, and [preview.png](preview.png).
+Claude Code session, also for nested `hc` crewmates. Under a captain that labels its terminal
+`crew.ledger=<file>`, each crewmate row also shows its model and thinking level, and closed
+crewmates stay as muted rows. See [RECIPE.md](RECIPE.md) for the full description, and
+[preview.png](preview.png).
 
 ## Install
 
@@ -56,7 +58,7 @@ its changes into `mods/agents-context` (`upstream/sheet-side` is the merge base)
 
 - `updated to <version>` or `up to date`: done. Commit the changed files.
 - Exit 1: the script names each conflicting file, or prints the failed check, and changes
-  nothing. Apply the `CONTEXT` changes by hand as [RECIPE.md](RECIPE.md) describes, then run
+  nothing. Apply the `CONTEXT` and `LEDGER` changes by hand as [RECIPE.md](RECIPE.md) describes, then run
   the script again.
 
 ## Remove
@@ -68,5 +70,5 @@ block. Live terminals keep their last label. To remove it: `hc label <terminal> 
 
 Apache License 2.0, see [LICENSE](LICENSE). `mods/agents-context/agents.js` is changed from the
 `sheet-side` mod that ships with the Herdr app (the version in `mods/agents-context/mod.json`,
-`cloned_from`). The changes are marked `CONTEXT`.
+`cloned_from`). The changes are marked `CONTEXT` or `LEDGER`.
 `upstream/sheet-side/` is that mod as `mod.clone` copies it, unchanged otherwise.

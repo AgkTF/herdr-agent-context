@@ -51,10 +51,11 @@ icon). To fit wide values such as `950K`, the cell is 42px wide (was 36px) with 
   its whole sidebar with `sheet-side` (parts `top`, `spaces`, `agents`, `foot`); this mod draws
   only the `agents` part. `upstream/sheet-side/` holds the same clone without changes: the merge
   base for `scripts/rebuild.sh`. `diff -r upstream/sheet-side mods/agents-context` shows all
-  changes. They are all in `agents.js` and marked `CONTEXT`. At the top of `agents.js`, a
+  changes. The context changes are all in `agents.js` and marked `CONTEXT`; the ledger changes
+  are in `ledger.js` and in hooks marked `LEDGER` (see Captain ledger). At the top of `agents.js`, a
   two-line notice says that the file is changed from the shipped mod under the Apache License
-  2.0, and that the changes are marked `CONTEXT`. Apache 2.0 requires this notice. Keep it; the
-  script updates its version. The added code, in `agents.js`:
+  2.0, and that the changes are marked `CONTEXT` or `LEDGER`. Apache 2.0 requires this notice.
+  Keep it; the script updates the version on its first line. The added code, in `agents.js`:
   - module level: `WINDOW_MARGIN`, `ctxOf(k)` (parses the label `usage.ctx` =
     `<used>/<size>` from a `terminals()` record; null when absent, malformed, or size 0),
     `hot(c)` (from `WINDOW_MARGIN`), `short(n)`, `tip(c)` (adds the near-compaction part when
@@ -80,8 +81,68 @@ icon). To fit wide values such as `950K`, the cell is 42px wide (was 36px) with 
   `hc label "$HC_TERMINAL_ID" usage.ctx=<used>/<size>` in the background. It keeps the last value
   in `$XDG_RUNTIME_DIR/herdr-agent-context.<terminal>` (`/tmp/...` when `XDG_RUNTIME_DIR` is
   unset) and writes the label only when the value changes.
-- **Programs:** the writer runs `jq` and `hc`. The mod runs no programs, reads no files, and does
-  not reach the network.
+- **Programs:** the writer runs `jq` and `hc`. The mod runs no programs and does not reach the
+  network. It reads one kind of file: the captain ledger files that `crew.ledger` labels name
+  (`readTextFile`), and it watches their folders (`watchFolder`). It writes no files.
+
+## Captain ledger
+
+The captain skill keeps a ledger of its crewmates in a JSON file. The captain labels its own
+terminal `crew.ledger=<absolute path>`. The file format (version 1) and the reading rules are a
+contract with the captain skill: `<git common dir>/captain/ledger-<branch>.json`, with `version`,
+`captain`, `branch` and `rows[]` (`id`, `name`, `address`, `status`, `model`, `thinking`,
+`reason`, `ctx`, and more that the mod ignores). Status words: `working`, `blocked`, `done`,
+`to review`, `failed`, `closed`.
+
+What the list shows, for each terminal with a `crew.ledger` label whose file names it as `captain`
+(the captain):
+
+- **Live crewmate:** a direct live child of the captain whose address a ledger row names (the
+  last row with that address that is not `closed`). After the name, dim, 11px: the first word of
+  `model` and the thinking level, `Opus · high`. The name truncates first; the model text is at
+  most 110px. A soft tint, the theme colour + alpha `14`, no border: `theme().blocked` for status
+  `blocked`, or when the terminal's own live status is `blocked`, whatever the file says;
+  `theme().done` for `to review`. Tooltip: `<id> · <status>`, then `<model> · <thinking>: <reason>`.
+  The context value and the status mark stay as they are. A child that no row names is unchanged.
+- **Closed tail:** after the captain's live crewmates, the ledger rows with status `closed`, or
+  whose address is not a live child of the captain, in file order. One muted row each (opacity
+  0.65): the captain's program icon, `name`, `Opus · high`, the `ctx` value formatted like the
+  context value (`226K`, tooltip `Context at end ...`), and a check mark. Same tooltip as a live
+  row. The tree line runs on from the live crewmates to the tail.
+- A captain can itself be a crewmate: its rows and tail show at its depth in the tree.
+- **No label:** the list is exactly the one without the ledger.
+
+How it reads the file:
+
+- `ledger.js`, class `Ledger`. Each render, `sync(terminals())` maps each live terminal with an
+  absolute `crew.ledger` path to that path. A 1 s timer (`scan`) starts one reader per new path
+  and stops readers for paths no label names any more.
+- A reader watches the file's folder with `watchFolder`, starts each watch before it reads, and
+  reads again only when a batch names the file or the folder, or is empty (watch released). A
+  folder it cannot watch is polled by the 1 s timer instead. A change shows within about 1 s.
+- `readTextFile`, then `JSON.parse`. A failed read or invalid JSON keeps the last good rows. A
+  missing file shows no ledger rows: the `work-item` cleanup deletes the file once the merge is
+  proven, and the label can stay. A JSON object whose `version` is not 1 (also `{}`) shows no
+  ledger rows. Unknown fields are ignored.
+- A terminal shows ledger rows only when the file's `captain` equals that terminal's address.
+  Otherwise it shows none: after a takeover, the old captain's `crew.ledger` label can stay
+  behind, and only the new captain shows the rows.
+- During `herdr-app check` (`persist` false) it starts no timer and reads nothing.
+
+The hooks in `agents.js`, each marked `LEDGER`:
+
+- the import of `Ledger` from `./ledger.js`;
+- the constructor: `this.ledger = new Ledger(cx, persist, { ctxOf, short, appIcon })`;
+- `rows`: `this.ledger.sync(all)` after `this.termOf`;
+- `subRow`: `const L = this.ledger.live(t, k, status)`; `.when(Boolean(L), el => L.paint(el))`
+  before the selected background (the selected background wins); the name element is passed
+  through `L.name` (or gets `flex_1()` as before);
+- the helper rows in `rows`: `this.ledger.weave(t, a.address, kids, program, k => this.subRow(...))`
+  in place of `kids.map(...)`. It draws the same rows, with each captain's tail after its own
+  crewmates. With the helpers folded the tail is hidden too, unless the agent has no live helpers.
+
+When you rebuild by hand, apply the `LEDGER` hooks with the `CONTEXT` changes. `ledger.js` is the
+mod's own file, so `scripts/rebuild.sh` copies it unchanged.
 
 ## Watch out
 
@@ -117,8 +178,8 @@ icon). To fit wide values such as `950K`, the cell is 42px wide (was 36px) with 
   2. Copy its files, except `gpui-kit.d.ts` and `jsconfig.json`, into `upstream/sheet-side/` and
      `mods/agents-context/`. In both, change `agents-context-next` to `agents-context`.
   3. Delete `~/.config/herdr-app/mods/agents-context-next`.
-  4. Apply the `CONTEXT` changes above, and set the version in the notice on line 1 of
-     `agents.js`. Commit.
+  4. Apply the `CONTEXT` changes above and the `LEDGER` hooks (see Captain ledger), and set the
+     version in the notice on line 1 of `agents.js`. `ledger.js` stays as it is. Commit.
   5. Run the script again. It prints `up to date` and writes the layout.
 - The script regenerates `main-context.json` from the shipped `main.json`. Manual edits to it
   survive only in the `main-context.json.bak-<time>` backup.
