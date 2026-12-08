@@ -121,8 +121,9 @@ How it reads the file:
   reads again only when a batch names the file or the folder, or is empty (watch released). A
   folder it cannot watch is polled by the 1 s timer instead. A change shows within about 1 s.
 - `readTextFile`, then `JSON.parse`. A failed read or invalid JSON keeps the last good rows. A
-  missing file shows no ledger rows: `work-item` cleanup deletes the file, and the label can stay.
-  Valid JSON with another `version` shows no ledger rows. Unknown fields are ignored.
+  missing file shows no ledger rows: the `work-item` cleanup deletes the file once the merge is
+  proven, and the label can stay. A JSON object whose `version` is not 1 (also `{}`) shows no
+  ledger rows. Unknown fields are ignored.
 - A terminal shows ledger rows only when the file's `captain` equals that terminal's address.
   Otherwise it shows none: after a takeover, the old captain's `crew.ledger` label can stay
   behind, and only the new captain shows the rows.
