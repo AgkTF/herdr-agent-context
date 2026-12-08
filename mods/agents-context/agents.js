@@ -3,6 +3,7 @@
 import { div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, hc, run, shared, setAgentOrder, window, layoutOptions } from "herdr";
+import { Ledger } from "./ledger.js"; // LEDGER
 
 const rank = { blocked: 4, done: 3, working: 2, idle: 1 };
 const urgency = status => rank[status] ?? 0;
@@ -108,6 +109,7 @@ export class AgentList {
     if (!this.changed || typeof this.changed !== "object" || Array.isArray(this.changed)) this.changed = {};
 
     if (persist) cx.timer.every(30000, cx => { if (window()?.visible && agents().length) cx.notify(); });
+    this.ledger = new Ledger(cx, persist, { ctxOf, short, appIcon }); // LEDGER
   }
 
   // CONTEXT (agents-context): the context value for one terminal record, or null. Never adds
@@ -267,14 +269,16 @@ export class AgentList {
 
   subRow(t, parent, { terminal: k, status, lines }, shown, listed, byPriority) {
     const pic = appIcon(k.program, 14, t);
+    const L = this.ledger.live(t, k, status); // LEDGER: model, tint and tooltip from the captain's ledger
     return h_flex().id(`helper-${parent}-${k.address}`).h(26).pl(28).pr(8).rounded(7).flex_none().items_center()
+      .when(Boolean(L), el => L.paint(el)) // LEDGER
       .when(k.address === shown, el => el.bg(t.selected)).hover(s => s.bg(t.hover)).cursor_pointer()
       .on_click(() => run(listed.has(k.address) ? "pane.focus" : "terminal.peek", { terminal: k.address }))
       .children(lines.map(line => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
         .when(Boolean(line), el => el.border_l(1.5).border_color(t.input))
         .when(line === "└" || line === "├", el => el.border_b(1.5).rounded_bl(6))))
       .when(Boolean(pic), el => el.child(div().mr(8).child(pic)))
-      .child(div().flex_1().min_w(0).truncate().text_color(k.address === shown ? t.foreground : t.muted).child(k.name || k.template || k.program?.name || k.address))
+      .child((L ? L.name : el => el.flex_1())(div().min_w(0).truncate().text_color(k.address === shown ? t.foreground : t.muted).child(k.name || k.template || k.program?.name || k.address))) // LEDGER
       .children([this.usage(t, k, "sub")].filter(Boolean).map(u => div().mr(6).child(u))) // CONTEXT
       .child(mark(t, status, byPriority));
   }
@@ -283,6 +287,7 @@ export class AgentList {
     const all = terminals();
     // CONTEXT (agents-context): agents() has no labels, so rows look up their terminal record.
     this.termOf = new Map(all.map(k => [k.address, k]));
+    this.ledger.sync(all); // LEDGER
     if (this.persist) this.restorePins(all);
     const list = agents().map(agent => {
       const request = this.pendingPins.get(agent.address);
@@ -367,7 +372,8 @@ export class AgentList {
         // Until the person chooses, the layout's option decides; a helper that needs you always shows.
         const folded = (choices[a.address] ?? layoutOptions().helpers === "folded") && !forced;
         return [this.row(t, a, titles.get(a.address), kids, now, byPriority, folded, forced),
-          ...(folded ? [] : kids.map(k => this.subRow(t, a.address, k, shown, listed, byPriority)))];
+          ...(folded && kids.length ? [] : this.ledger.weave(t, a.address, kids, this.termOf.get(a.address)?.program, // LEDGER: closed tails
+            k => this.subRow(t, a.address, k, shown, listed, byPriority)))];
       }) : [])];
     });
   }
