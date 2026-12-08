@@ -18,24 +18,26 @@ const str = v => (typeof v === "string" ? v : v == null ? "" : String(v));
 const modelText = r => `${str(r.model).trim().split(/\s+/)[0]} · ${r.thinking}`;
 const tipOf = r => `${r.id} · ${r.status}\n${r.model} · ${r.thinking}: ${r.reason}`;
 
-// The rows of a parsed ledger file, or undefined when the file is not a version 1 ledger
-// (then the last good rows stay). Rows without an address cannot match and are dropped.
+// A parsed ledger file as { captain, rows }. Undefined when the JSON has no rows array: a
+// failed parse, so the last good rows stay. Another version: no captain and no rows, so the
+// file shows nothing. Rows without an address cannot match and are dropped.
 function parse(data) {
   if (!data || typeof data !== "object" || !Array.isArray(data.rows)) return undefined;
-  if (data.version !== 1) return [];
-  return data.rows.filter(r => r && typeof r === "object" && typeof r.address === "string" && r.address)
+  if (data.version !== 1) return { captain: null, rows: [] };
+  const rows = data.rows.filter(r => r && typeof r === "object" && typeof r.address === "string" && r.address)
     .map(r => ({
       id: str(r.id), name: str(r.name), address: r.address, status: str(r.status),
       model: str(r.model), thinking: str(r.thinking), reason: str(r.reason),
       ctx: typeof r.ctx === "string" ? r.ctx : null,
     }));
+  return { captain: typeof data.captain === "string" ? data.captain : null, rows };
 }
 
 export class Ledger {
   // deps: { ctxOf, short, appIcon } from agents.js, so the context value reads the same.
   constructor(cx, persist, deps) {
     this.deps = deps;
-    this.files = new Map(); // path -> { path, rows, raw, watch, stopped, poll }
+    this.files = new Map(); // path -> { path, captain, rows, raw, watch, stopped, poll }
     this.byCaptain = new Map(); // captain terminal address -> path, from the last render
     if (persist) cx.timer.every(SCAN_MS, cx => this.scan(cx));
   }
@@ -49,9 +51,11 @@ export class Ledger {
     }
   }
 
+  // A terminal shows a ledger only when the file names it as captain: after a takeover, the
+  // old captain's label can stay behind.
   rowsOf(captain) {
-    const path = this.byCaptain.get(captain);
-    return path ? this.files.get(path)?.rows ?? [] : [];
+    const file = this.files.get(this.byCaptain.get(captain));
+    return file && file.captain === captain ? file.rows : [];
   }
 
   // Starts a reader for each new ledger path and stops the ones no label names any more.
@@ -71,7 +75,7 @@ export class Ledger {
   }
 
   start(path, cx) {
-    const file = { path, rows: [], raw: null, watch: null, stopped: false, poll: false };
+    const file = { path, captain: null, rows: [], raw: null, watch: null, stopped: false, poll: false };
     this.files.set(path, file);
     const dir = path.replace(/\/[^/]+$/, "") || "/";
     cx.spawn(async cx => {
@@ -94,16 +98,20 @@ export class Ledger {
     });
   }
 
-  // A failed read or parse keeps the last good rows.
+  // A failed read or parse keeps the last good rows. An absent file shows none: work-item
+  // cleanup deletes it, and the label can stay.
   async load(file, cx) {
     let text;
     try { text = await readTextFile(file.path); } catch { return; }
-    if (file.stopped || text == null || text === file.raw) return;
+    if (file.stopped || text === file.raw) return;
     file.raw = text;
-    let rows;
-    try { rows = parse(JSON.parse(text)); } catch { return; }
-    if (rows === undefined) return;
-    file.rows = rows;
+    let ledger = { captain: null, rows: [] };
+    if (text != null) {
+      try { ledger = parse(JSON.parse(text)); } catch { return; }
+      if (ledger === undefined) return;
+    }
+    file.captain = ledger.captain;
+    file.rows = ledger.rows;
     cx.notify();
   }
 
@@ -131,8 +139,8 @@ export class Ledger {
   weave(t, top, kids, program, sub) {
     if (!this.byCaptain.size) return kids.map(sub);
     const items = kids.map(k => ({ ...k, lines: [...k.lines] }));
-    const caps = [{ address: top, depth: 0, at: -1, program }, ...items.flatMap((k, at) =>
-      this.byCaptain.has(k.terminal.address) ? [{ address: k.terminal.address, depth: k.lines.length, at, program: k.terminal.program }] : [])];
+    const caps = [{ top, address: top, depth: 0, at: -1, program }, ...items.flatMap((k, at) =>
+      this.byCaptain.has(k.terminal.address) ? [{ top, address: k.terminal.address, depth: k.lines.length, at, program: k.terminal.program }] : [])];
     for (const cap of caps) {
       const live = new Set(items.filter(k => k.terminal.parent === cap.address).map(k => k.terminal.address));
       cap.tail = this.rowsOf(cap.address).filter(r => r.status === "closed" || !live.has(r.address));
@@ -166,14 +174,15 @@ export class Ledger {
     return out;
   }
 
-  // One muted tail row: name, model and thinking, the context at end, a done mark.
+  // One muted tail row: name, model and thinking, the context at end, a done mark. The ids name
+  // the agent row too: a pinned captain with a pane is drawn as an agent row and nested.
   closedRow(t, cap, r, i) {
     const { ctxOf, short, appIcon } = this.deps;
     const lines = [...cap.lead, i === cap.tail.length - 1 ? "└" : "├"];
     const c = ctxOf({ labels: { "usage.ctx": r.ctx ?? "" } });
     const pic = appIcon(cap.program, 14, t);
     const colour = TINT[r.status];
-    return h_flex().id(`ledger-${cap.address}-${i}`).h(26).pl(28).pr(8).rounded(7).flex_none().items_center()
+    return h_flex().id(`ledger-${cap.top}-${cap.address}-${i}`).h(26).pl(28).pr(8).rounded(7).flex_none().items_center()
       .opacity(0.65).hover(s => s.bg(t.hover)).tooltip(tipOf(r))
       .when(Boolean(colour && t[colour]), el => el.bg(t[colour] + ALPHA))
       .children(lines.map(line => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
@@ -183,7 +192,7 @@ export class Ledger {
       .child(h_flex().flex_1().min_w(0).gap(6).pr(6).items_center()
         .child(div().min_w(0).truncate().text_color(t.dim).child(r.name || r.address))
         .child(div().flex_none().max_w(110).truncate().text_size(11).text_color(t.dim).child(modelText(r))))
-      .when(Boolean(c), el => el.child(div().id(`ledger-ctx-${cap.address}-${i}`).mr(6).flex_none().text_size(10.5)
+      .when(Boolean(c), el => el.child(div().id(`ledger-ctx-${cap.top}-${cap.address}-${i}`).mr(6).flex_none().text_size(10.5)
         .text_color(t.dim).tooltip(`Context at end ${short(c.used)} / ${short(c.size)} (${Math.round(c.pct * 100)}%)`)
         .child(short(c.used))))
       .child(h_flex().w(14).flex_none().items_center().justify_center()

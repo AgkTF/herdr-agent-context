@@ -1,5 +1,5 @@
 // Changed from the sheet-side mod that ships with the Herdr app (version 0.1.20), under the
-// Apache License 2.0 (see LICENSE). The changes are marked CONTEXT.
+// Apache License 2.0 (see LICENSE). The changes are marked CONTEXT or LEDGER.
 import { div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, hc, run, shared, setAgentOrder, window, layoutOptions } from "herdr";
