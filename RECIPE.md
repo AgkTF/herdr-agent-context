@@ -54,8 +54,8 @@ icon). To fit wide values such as `950K`, the cell is 42px wide (was 36px) with 
   changes. The context changes are all in `agents.js` and marked `CONTEXT`; the ledger changes
   are in `ledger.js` and in hooks marked `LEDGER` (see Captain ledger). At the top of `agents.js`, a
   two-line notice says that the file is changed from the shipped mod under the Apache License
-  2.0, and that the changes are marked `CONTEXT`. Apache 2.0 requires this notice. Keep it; the
-  script updates its version. The added code, in `agents.js`:
+  2.0, and that the changes are marked `CONTEXT` or `LEDGER`. Apache 2.0 requires this notice.
+  Keep it; the script updates the version on its first line. The added code, in `agents.js`:
   - module level: `WINDOW_MARGIN`, `ctxOf(k)` (parses the label `usage.ctx` =
     `<used>/<size>` from a `terminals()` record; null when absent, malformed, or size 0),
     `hot(c)` (from `WINDOW_MARGIN`), `short(n)`, `tip(c)` (adds the near-compaction part when
@@ -94,7 +94,8 @@ contract with the captain skill: `<git common dir>/captain/ledger-<branch>.json`
 `reason`, `ctx`, and more that the mod ignores). Status words: `working`, `blocked`, `done`,
 `to review`, `failed`, `closed`.
 
-What the list shows, for each terminal with a `crew.ledger` label (the captain):
+What the list shows, for each terminal with a `crew.ledger` label whose file names it as `captain`
+(the captain):
 
 - **Live crewmate:** a direct live child of the captain whose address a ledger row names (the
   last row with that address that is not `closed`). After the name, dim, 11px: the first word of
@@ -119,8 +120,12 @@ How it reads the file:
 - A reader watches the file's folder with `watchFolder`, starts each watch before it reads, and
   reads again only when a batch names the file or the folder, or is empty (watch released). A
   folder it cannot watch is polled by the 1 s timer instead. A change shows within about 1 s.
-- `readTextFile`, then `JSON.parse`. A failed read, a missing file or invalid JSON keeps the last
-  good rows. Valid JSON with another `version` shows no ledger rows. Unknown fields are ignored.
+- `readTextFile`, then `JSON.parse`. A failed read or invalid JSON keeps the last good rows. A
+  missing file shows no ledger rows: `work-item` cleanup deletes the file, and the label can stay.
+  Valid JSON with another `version` shows no ledger rows. Unknown fields are ignored.
+- A terminal shows ledger rows only when the file's `captain` equals that terminal's address.
+  Otherwise it shows none: after a takeover, the old captain's `crew.ledger` label can stay
+  behind, and only the new captain shows the rows.
 - During `herdr-app check` (`persist` false) it starts no timer and reads nothing.
 
 The hooks in `agents.js`, each marked `LEDGER`:
@@ -172,8 +177,8 @@ mod's own file, so `scripts/rebuild.sh` copies it unchanged.
   2. Copy its files, except `gpui-kit.d.ts` and `jsconfig.json`, into `upstream/sheet-side/` and
      `mods/agents-context/`. In both, change `agents-context-next` to `agents-context`.
   3. Delete `~/.config/herdr-app/mods/agents-context-next`.
-  4. Apply the `CONTEXT` changes above, and set the version in the notice on line 1 of
-     `agents.js`. Commit.
+  4. Apply the `CONTEXT` changes above and the `LEDGER` hooks (see Captain ledger), and set the
+     version in the notice on line 1 of `agents.js`. `ledger.js` stays as it is. Commit.
   5. Run the script again. It prints `up to date` and writes the layout.
 - The script regenerates `main-context.json` from the shipped `main.json`. Manual edits to it
   survive only in the `main-context.json.bak-<time>` backup.
