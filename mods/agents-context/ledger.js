@@ -22,14 +22,15 @@ const tipOf = r => `${r.id} · ${r.status}\n${r.model} · ${r.thinking}: ${r.rea
 // The empty ledger: shows nothing.
 const EMPTY = { captain: null, session: null, rows: [] };
 
-// The session key of a terminal record, as the captain writes it into the ledger: the
-// conversation ID that the status line puts in the label usage.session, else the agent process
-// ID as a string. /clear keeps the process but starts a new conversation. Null: no key.
+// The session key of a terminal record, as the captain writes it into the ledger:
+// "<foreground.pid>/<label usage.session>", the label empty when absent. The process ID changes
+// when the agent exits; the label, the conversation ID from the status line, changes on /clear
+// and stays behind after an exit. Null when the pid is not a number: no key.
 function keyOf(k) {
-  const id = k.labels?.["usage.session"];
-  if (typeof id === "string" && id) return id;
   const pid = k.foreground?.pid;
-  return typeof pid === "number" ? String(pid) : null;
+  if (typeof pid !== "number") return null;
+  const id = k.labels?.["usage.session"];
+  return `${pid}/${typeof id === "string" ? id : ""}`;
 }
 
 // A parsed ledger file as { captain, session, rows }. session is the captain's session key (see
