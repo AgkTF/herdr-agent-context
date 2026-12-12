@@ -80,7 +80,11 @@ icon). To fit wide values such as `950K`, the cell is 42px wide (was 36px) with 
   status-line JSON. When `HC_TERMINAL_ID` is set, it runs
   `hc label "$HC_TERMINAL_ID" usage.ctx=<used>/<size>` in the background. It keeps the last value
   in `$XDG_RUNTIME_DIR/herdr-agent-context.<terminal>` (`/tmp/...` when `XDG_RUNTIME_DIR` is
-  unset) and writes the label only when the value changes.
+  unset) and writes the label only when the value changes. It writes the cache file only after
+  `hc label` succeeds, so a failed label is retried at the next render. In the same way it runs
+  `hc label "$HC_TERMINAL_ID" usage.session=<session id>` from `.session_id`, with its own cache
+  file `herdr-agent-context.<terminal>.session`. The captain ledger uses that label as the session
+  key (see Captain ledger).
 - **Programs:** the writer runs `jq` and `hc`. The mod runs no programs and does not reach the
   network. It reads one kind of file: the captain ledger files that `crew.ledger` labels name
   (`readTextFile`), and it watches their folders (`watchFolder`). It writes no files.
@@ -90,12 +94,22 @@ icon). To fit wide values such as `950K`, the cell is 42px wide (was 36px) with 
 The captain skill keeps a ledger of its crewmates in a JSON file. The captain labels its own
 terminal `crew.ledger=<absolute path>`. The file format (version 1) and the reading rules are a
 contract with the captain skill: `<git common dir>/captain/ledger-<branch>.json`, with `version`,
-`captain`, `branch` and `rows[]` (`id`, `name`, `address`, `status`, `model`, `thinking`,
-`reason`, `ctx`, and more that the mod ignores). Status words: `working`, `blocked`, `done`,
-`to review`, `failed`, `closed`.
+`captain`, `session`, `branch` and `rows[]` (`id`, `name`, `address`, `status`, `model`,
+`thinking`, `reason`, `ctx`, and more that the mod ignores). Status words: `working`, `blocked`,
+`done`, `to review`, `failed`, `closed`.
+
+`session` is the captain's session key, a string `<process ID>/<conversation ID>` (`null` in the
+TUI).
+The captain reads it from its terminal record:
+`hc get "$HC_TERMINAL_ID" --json | jq -r '"\(.foreground.pid)/\(.labels["usage.session"] // "")"'`.
+The mod computes the same key from the `terminals()` record (`keyOf`): `foreground.pid`, a
+slash, and the label `usage.session` (the conversation ID, set by the status line block; empty
+when absent or not a string). A pid that is not a number gives no key. Both parts are needed:
+`/clear` in Claude Code keeps the process ID but changes the conversation ID, and the label
+stays on the terminal after Claude Code exits, while the next agent gets a new process ID.
 
 What the list shows, for each terminal with a `crew.ledger` label whose file names it as `captain`
-(the captain):
+and whose `session` equals the terminal's current session key (the captain):
 
 - **Live crewmate:** a direct live child of the captain whose address a ledger row names (the
   last row with that address that is not `closed`). After the name, dim, 11px: the first word of
@@ -115,8 +129,8 @@ What the list shows, for each terminal with a `crew.ledger` label whose file nam
 How it reads the file:
 
 - `ledger.js`, class `Ledger`. Each render, `sync(terminals())` maps each live terminal with an
-  absolute `crew.ledger` path to that path. A 1 s timer (`scan`) starts one reader per new path
-  and stops readers for paths no label names any more.
+  absolute `crew.ledger` path to that path, and records its session key. A 1 s timer
+  (`scan`) starts one reader per new path and stops readers for paths no label names any more.
 - A reader watches the file's folder with `watchFolder`, starts each watch before it reads, and
   reads again only when a batch names the file or the folder, or is empty (watch released). A
   folder it cannot watch is polled by the 1 s timer instead. A change shows within about 1 s.
@@ -124,9 +138,12 @@ How it reads the file:
   missing file shows no ledger rows: the `work-item` cleanup deletes the file once the merge is
   proven, and the label can stay. A JSON object whose `version` is not 1 (also `{}`) shows no
   ledger rows. Unknown fields are ignored.
-- A terminal shows ledger rows only when the file's `captain` equals that terminal's address.
-  Otherwise it shows none: after a takeover, the old captain's `crew.ledger` label can stay
-  behind, and only the new captain shows the rows.
+- A terminal shows ledger rows only when the file's `captain` equals that terminal's address and
+  the file's `session` equals that terminal's current session key. Otherwise it shows none. A
+  `crew.ledger` label can stay behind: on the old captain after a takeover, and on a terminal
+  where a new session starts after the captain's ended, also after `/clear`. A file whose
+  `session` is not a non-empty string (missing, `null`, a number), or a terminal without a key,
+  shows no rows.
 - During `herdr-app check` (`persist` false) it starts no timer and reads nothing.
 
 The hooks in `agents.js`, each marked `LEDGER`:
@@ -164,7 +181,12 @@ mod's own file, so `scripts/rebuild.sh` copies it unchanged.
 - The label stays on the terminal after Claude Code exits. The mod does not know which program
   wrote it. So a terminal that ran Claude Code earlier shows the old value on a later Pi or
   Codex agent, and on a new Claude Code session before its first refresh.
-  `hc label <terminal> usage.ctx=` removes the label.
+  `hc label <terminal> usage.ctx=` removes the label. `usage.session` stays too, but the ledger
+  key also holds the process ID, so an ended session's rows do not show. Pi and Codex do not
+  change the label, so `/clear` there keeps the rows. `claude --resume` starts a new process, so
+  its earlier rows show only after a takeover. `hc label <terminal> usage.session=` removes it.
+- After `/clear`, `usage.session` changes only at the next status line render. Until then the
+  key still matches, so the earlier conversation's rows can show for that moment.
 - `.child()` does not accept `null`, so add the optional value with `.children([...].filter(Boolean))`
   (or `.when`). The value needs `.id()`, because the tooltip needs an id.
 - A pinned crewmate that has its own pane shows as a top row and as a nested row. (An unpinned
