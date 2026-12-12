@@ -41,12 +41,18 @@ crewmates stay as muted rows. See [RECIPE.md](RECIPE.md) for the full descriptio
    `updated to <version>`, it changed files under `mods/` and `upstream/`: commit them.
 
 4. Paste `statusline/context-label.sh` into your Claude Code status-line script, after
-   `input=$(cat)`. It needs `jq` and `hc`. If you have no status-line script, make one that
-   starts with `input=$(cat)`, and add it to `~/.claude/settings.json`:
+   `input=$(cat)`. It needs `jq` and `hc`. It sets two labels on the terminal: `usage.ctx`, the
+   context value, and `usage.session`, the conversation ID that the captain ledger matches. If
+   you have no status-line script, make one that starts with `input=$(cat)`, and add it to
+   `~/.claude/settings.json`:
 
    ```json
    { "statusLine": { "type": "command", "command": "bash ~/.claude/statusline-command.sh" } }
    ```
+
+   Limit: the ledger hides an earlier conversation's rows after `/clear` only with this block in
+   your status-line script, and only in Claude Code. Pi and Codex set no `usage.session`, so the
+   ledger falls back to the process ID, and `/clear` there keeps the rows.
 
 ## After a Herdr update
 
@@ -64,7 +70,8 @@ its changes into `mods/agents-context` (`upstream/sheet-side` is the merge base)
 ## Remove
 
 Switch to another layout (`ctrl-shift-l`). Delete the symlink, the layout file, and the status-line
-block. Live terminals keep their last label. To remove it: `hc label <terminal> usage.ctx=`.
+block. Live terminals keep their last labels. To remove them: `hc label <terminal> usage.ctx=`
+and `hc label <terminal> usage.session=`.
 
 ## License
 
