@@ -97,12 +97,14 @@ contract with the captain skill: `<git common dir>/captain/ledger-<branch>.json`
 `thinking`, `reason`, `ctx`, and more that the mod ignores). Status words: `working`, `blocked`,
 `done`, `to review`, `failed`, `closed`.
 
-`session` is the captain's session key, a string (`null` in the TUI). The captain reads it from
-its terminal record with `jq -r '.labels["usage.session"] // (.foreground.pid | tostring)'` on
-`hc get "$HC_TERMINAL_ID" --json`. The mod computes the same key from the `terminals()` record
-(`keyOf`): the label `usage.session` when it is a non-empty string (the conversation ID, set by
-the status line block), else `foreground.pid` as a string, else no key. The label is needed
-because `/clear` in Claude Code keeps the process ID but starts a new conversation.
+`session` is the captain's session key, a string `<pid>/<conversation ID>` (`null` in the TUI).
+The captain reads it from its terminal record:
+`hc get "$HC_TERMINAL_ID" --json | jq -r '"\(.foreground.pid)/\(.labels["usage.session"] // "")"'`.
+The mod computes the same key from the `terminals()` record (`keyOf`): `foreground.pid`, a
+slash, and the label `usage.session` (the conversation ID, set by the status line block; empty
+when absent or not a string). A pid that is not a number gives no key. Both parts are needed:
+`/clear` in Claude Code keeps the process ID but changes the conversation ID, and the label
+stays on the terminal after Claude Code exits, while the next agent gets a new process ID.
 
 What the list shows, for each terminal with a `crew.ledger` label whose file names it as `captain`
 and whose `session` equals the terminal's current session key (the captain):
@@ -177,10 +179,10 @@ mod's own file, so `scripts/rebuild.sh` copies it unchanged.
 - The label stays on the terminal after Claude Code exits. The mod does not know which program
   wrote it. So a terminal that ran Claude Code earlier shows the old value on a later Pi or
   Codex agent, and on a new Claude Code session before its first refresh.
-  `hc label <terminal> usage.ctx=` removes the label. The same holds for `usage.session`: a later
-  Pi or Codex session in that terminal keeps the old Claude Code conversation ID as its session
-  key, so it shows the ledger rows of that conversation, not none. `hc label <terminal>
-  usage.session=` removes it.
+  `hc label <terminal> usage.ctx=` removes the label. `usage.session` stays too, but the ledger
+  key also holds the process ID, so an ended session's rows do not show. Pi and Codex do not
+  change the label, so `/clear` there keeps the rows. `claude --resume` starts a new process, so
+  its earlier rows show only after a takeover. `hc label <terminal> usage.session=` removes it.
 - `.child()` does not accept `null`, so add the optional value with `.children([...].filter(Boolean))`
   (or `.when`). The value needs `.id()`, because the tooltip needs an id.
 - A pinned crewmate that has its own pane shows as a top row and as a nested row. (An unpinned
