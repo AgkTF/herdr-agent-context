@@ -50,11 +50,11 @@ crewmates stay as muted rows. See [RECIPE.md](RECIPE.md) for the full descriptio
    { "statusLine": { "type": "command", "command": "bash ~/.claude/statusline-command.sh" } }
    ```
 
-   The captain ledger's session key is `<pid>/<usage.session>`. Limits: the ledger hides an
-   earlier conversation's rows after `/clear` only with this block in your status-line script,
-   and only in Claude Code. Pi and Codex leave the second part empty (or an old value that does
-   not change), so `/clear` there keeps the rows. `claude --resume` starts a new process, so the
-   resumed session's rows show only after the captain takes the ledger over.
+   The captain ledger's session key is `<process ID>/<conversation ID>`. Limits: the ledger
+   hides an earlier conversation's rows after `/clear` only with this block in your status-line
+   script, and only in Claude Code. Pi and Codex leave the second part empty (or an old value
+   that does not change), so `/clear` there keeps the rows. `claude --resume` starts a new
+   process, so the resumed session's rows show only after the captain takes the ledger over.
 
 ## After a Herdr update
 

@@ -80,7 +80,8 @@ icon). To fit wide values such as `950K`, the cell is 42px wide (was 36px) with 
   status-line JSON. When `HC_TERMINAL_ID` is set, it runs
   `hc label "$HC_TERMINAL_ID" usage.ctx=<used>/<size>` in the background. It keeps the last value
   in `$XDG_RUNTIME_DIR/herdr-agent-context.<terminal>` (`/tmp/...` when `XDG_RUNTIME_DIR` is
-  unset) and writes the label only when the value changes. In the same way it runs
+  unset) and writes the label only when the value changes. It writes the cache file only after
+  `hc label` succeeds, so a failed label is retried at the next render. In the same way it runs
   `hc label "$HC_TERMINAL_ID" usage.session=<session id>` from `.session_id`, with its own cache
   file `herdr-agent-context.<terminal>.session`. The captain ledger uses that label as the session
   key (see Captain ledger).
@@ -97,7 +98,8 @@ contract with the captain skill: `<git common dir>/captain/ledger-<branch>.json`
 `thinking`, `reason`, `ctx`, and more that the mod ignores). Status words: `working`, `blocked`,
 `done`, `to review`, `failed`, `closed`.
 
-`session` is the captain's session key, a string `<pid>/<conversation ID>` (`null` in the TUI).
+`session` is the captain's session key, a string `<process ID>/<conversation ID>` (`null` in the
+TUI).
 The captain reads it from its terminal record:
 `hc get "$HC_TERMINAL_ID" --json | jq -r '"\(.foreground.pid)/\(.labels["usage.session"] // "")"'`.
 The mod computes the same key from the `terminals()` record (`keyOf`): `foreground.pid`, a
@@ -183,6 +185,8 @@ mod's own file, so `scripts/rebuild.sh` copies it unchanged.
   key also holds the process ID, so an ended session's rows do not show. Pi and Codex do not
   change the label, so `/clear` there keeps the rows. `claude --resume` starts a new process, so
   its earlier rows show only after a takeover. `hc label <terminal> usage.session=` removes it.
+- After `/clear`, `usage.session` changes only at the next status line render. Until then the
+  key still matches, so the earlier conversation's rows can show for that moment.
 - `.child()` does not accept `null`, so add the optional value with `.children([...].filter(Boolean))`
   (or `.when`). The value needs `.id()`, because the tooltip needs an id.
 - A pinned crewmate that has its own pane shows as a top row and as a nested row. (An unpinned
