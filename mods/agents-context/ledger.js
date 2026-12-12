@@ -2,7 +2,7 @@
 // Not part of the shipped sheet-side mod: scripts/rebuild.sh copies this file unchanged.
 // File format: version 1 of the captain skill's ledger file (RECIPE.md, "Captain ledger").
 // A captain labels its own terminal crew.ledger=<absolute path>. The file shows only while its
-// captain and session match that terminal's address and agent process ID (rowsOf). Its direct
+// captain and session match that terminal's address and session key (rowsOf, keyOf). Its direct
 // live children that the file lists get "Opus · high" after the name, a tint when they wait on
 // the person, and a tooltip. Ledger rows that are closed, or not live children, follow as muted
 // rows.
@@ -19,15 +19,27 @@ const SCAN_MS = 1000;
 const str = v => (typeof v === "string" ? v : v == null ? "" : String(v));
 const modelText = r => `${str(r.model).trim().split(/\s+/)[0]} · ${r.thinking}`;
 const tipOf = r => `${r.id} · ${r.status}\n${r.model} · ${r.thinking}: ${r.reason}`;
+// The empty ledger: shows nothing.
+const EMPTY = { captain: null, session: null, rows: [] };
 
-// A parsed ledger file as { captain, session, rows }. session is the captain's agent process ID,
-// or null when it is not a number. A JSON object whose version is not 1 (also {} or one without
-// rows): no captain and no rows, so the file shows nothing. Undefined when the JSON is not an
+// The session key of a terminal record, as the captain writes it into the ledger: the
+// conversation ID that the status line puts in the label usage.session, else the agent process
+// ID as a string. /clear keeps the process but starts a new conversation. Null: no key.
+function keyOf(k) {
+  const id = k.labels?.["usage.session"];
+  if (typeof id === "string" && id) return id;
+  const pid = k.foreground?.pid;
+  return typeof pid === "number" ? String(pid) : null;
+}
+
+// A parsed ledger file as { captain, session, rows }. session is the captain's session key (see
+// keyOf), or null when it is not a non-empty string. A JSON object whose version is not 1 (also {}
+// or one without rows): EMPTY, so the file shows nothing. Undefined when the JSON is not an
 // object, or is version 1 without a rows array: a failed parse, so the last good rows stay. Rows
 // without an address cannot match and are dropped.
 function parse(data) {
   if (!data || typeof data !== "object") return undefined;
-  if (data.version !== 1) return { captain: null, session: null, rows: [] };
+  if (data.version !== 1) return EMPTY;
   if (!Array.isArray(data.rows)) return undefined;
   const rows = data.rows.filter(r => r && typeof r === "object" && typeof r.address === "string" && r.address)
     .map(r => ({
@@ -37,7 +49,7 @@ function parse(data) {
     }));
   return {
     captain: typeof data.captain === "string" ? data.captain : null,
-    session: typeof data.session === "number" ? data.session : null,
+    session: typeof data.session === "string" && data.session ? data.session : null,
     rows,
   };
 }
@@ -46,33 +58,33 @@ export class Ledger {
   // deps: { ctxOf, short, appIcon } from agents.js, so the context value reads the same.
   constructor(cx, persist, deps) {
     this.deps = deps;
-    this.files = new Map(); // path -> { path, captain, session, rows, raw, watch, stopped, poll }
+    this.files = new Map(); // path -> { path, ledger, raw, watch, stopped, poll }
     this.byCaptain = new Map(); // captain terminal address -> path, from the last render
-    this.pidOf = new Map(); // captain terminal address -> its foreground.pid, from the last render
+    this.keys = new Map(); // captain terminal address -> its session key, from the last render
     if (persist) cx.timer.every(SCAN_MS, cx => this.scan(cx));
   }
 
-  // Called by rows() on each render: which terminals carry a ledger, where, and which agent
-  // process runs in them now.
+  // Called by rows() on each render: which terminals carry a ledger, where, and which session
+  // runs in them now.
   sync(all) {
     this.byCaptain = new Map();
-    this.pidOf = new Map();
+    this.keys = new Map();
     for (const k of all) {
       const path = k.labels?.["crew.ledger"];
       if (k.state !== "live" || typeof path !== "string" || !path.startsWith("/")) continue;
       this.byCaptain.set(k.address, path);
-      this.pidOf.set(k.address, k.foreground?.pid);
+      this.keys.set(k.address, keyOf(k));
     }
   }
 
   // A terminal shows a ledger only when the file names it as captain and its session is the
-  // terminal's current foreground.pid. A label can stay behind: on the old captain after a
-  // takeover, and on a terminal whose agent session ended while a new one starts there. A file
-  // without a numeric session shows nothing.
+  // terminal's current session key. A label can stay behind: on the old captain after a
+  // takeover, and on a terminal where a new session starts after the captain's ended (also
+  // after /clear). A file or terminal without a session key shows nothing.
   rowsOf(captain) {
-    const file = this.files.get(this.byCaptain.get(captain));
-    if (!file || file.captain !== captain || typeof file.session !== "number") return [];
-    return file.session === this.pidOf.get(captain) ? file.rows : [];
+    const ledger = this.files.get(this.byCaptain.get(captain))?.ledger;
+    if (!ledger || ledger.captain !== captain || !ledger.session) return [];
+    return ledger.session === this.keys.get(captain) ? ledger.rows : [];
   }
 
   // Starts a reader for each new ledger path and stops the ones no label names any more.
@@ -92,7 +104,7 @@ export class Ledger {
   }
 
   start(path, cx) {
-    const file = { path, captain: null, session: null, rows: [], raw: null, watch: null, stopped: false, poll: false };
+    const file = { path, ledger: EMPTY, raw: null, watch: null, stopped: false, poll: false };
     this.files.set(path, file);
     const dir = path.replace(/\/[^/]+$/, "") || "/";
     cx.spawn(async cx => {
@@ -122,14 +134,12 @@ export class Ledger {
     try { text = await readTextFile(file.path); } catch { return; }
     if (file.stopped || text === file.raw) return;
     file.raw = text;
-    let ledger = { captain: null, session: null, rows: [] };
+    let ledger = EMPTY;
     if (text != null) {
       try { ledger = parse(JSON.parse(text)); } catch { return; }
       if (ledger === undefined) return;
     }
-    file.captain = ledger.captain;
-    file.session = ledger.session;
-    file.rows = ledger.rows;
+    file.ledger = ledger;
     cx.notify();
   }
 
